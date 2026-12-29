@@ -433,6 +433,14 @@ parserutils_error parserutils_inputstream_refill_buffer(
 		stream->done_first_chunk = true;
 	}
 
+	/* A larger buffer avoids moving a long text many times */
+	while (stream->public.utf8->allocated < stream->raw->length &&
+			stream->public.utf8->allocated < 65536) {
+		error = parserutils_buffer_grow(stream->public.utf8);
+		if (error != PARSERUTILS_OK)
+			return error;
+	}
+
 	/* Work out how to perform the buffer fill */
 	if (stream->public.cursor == stream->public.utf8->length) {
 		/* Cursor's at the end, so simply reuse the entire buffer */

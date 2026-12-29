@@ -20,6 +20,9 @@
 #include "input/filter.h"
 #include "utils/utils.h"
 
+/** Number of UTF-8 in the list of character sets of the IANA */
+#define MIBENUM_UTF8 106
+
 /** Input filter */
 struct parserutils_filter {
 #ifndef WITHOUT_ICONV_FILTER
@@ -44,6 +47,111 @@ struct parserutils_filter {
 static parserutils_error filter_set_defaults(parserutils_filter *input);
 static parserutils_error filter_set_encoding(parserutils_filter *input,
 		const char *enc);
+
+/**
+ * Get the length of the UTF-8 character at the start of some data
+ *
+ * \param s    The data
+ * \param len  Length of the data, at least 1
+ * \return Length in bytes, 0 if it is not valid, -1 if its end is missing
+ */
+static int utf8_length(const uint8_t *s, size_t len)
+{
+	uint8_t low = 0x80, high = 0xbf;
+	int n, i;
+
+	if (s[0] < 0x80)
+		return 1;
+	else if (s[0] >= 0xc2 && s[0] <= 0xdf)
+		n = 2;
+	else if ((s[0] & 0xf0) == 0xe0)
+		n = 3;
+	else if (s[0] >= 0xf0 && s[0] <= 0xf4)
+		n = 4;
+	else
+		return 0;
+
+	if (s[0] == 0xe0)
+		low = 0xa0;
+	else if (s[0] == 0xed)
+		high = 0x9f;
+	else if (s[0] == 0xf0)
+		low = 0x90;
+	else if (s[0] == 0xf4)
+		high = 0x8f;
+
+	for (i = 1; i < n; i++) {
+		if ((size_t)i >= len)
+			return -1;
+		if (s[i] < low || s[i] > high)
+			return 0;
+		low = 0x80;
+		high = 0xbf;
+	}
+
+	return n;
+}
+
+/**
+ * Copy UTF-8 text and replace what is not valid
+ *
+ * Parameters and result are those of parserutils__filter_process_chunk
+ */
+static parserutils_error copy_utf8(const uint8_t **data, size_t *len,
+		uint8_t **output, size_t *outlen)
+{
+	static const uint8_t replacement[3] = { 0xef, 0xbf, 0xbd };
+	const uint8_t *s = *data, *end = s + *len, *from;
+	parserutils_error error = PARSERUTILS_OK;
+	size_t space = *outlen, most;
+	uint8_t *out = *output;
+	uint32_t word;
+	int n;
+
+	while (s < end) {
+		from = s;
+		most = (size_t)(end - s) < space ? (size_t)(end - s) : space;
+		while ((size_t)(s - from) + sizeof(word) <= most) {
+			memcpy(&word, s, sizeof(word));
+			if ((word & 0x80808080u) != 0)
+				break;
+			s += sizeof(word);
+		}
+		while ((size_t)(s - from) < most && *s < 0x80)
+			s++;
+		memcpy(out, from, s - from);
+		out += s - from;
+		space -= s - from;
+		if (s == end)
+			break;
+
+		n = utf8_length(s, end - s);
+		if (n < 0)
+			break;
+		if (space < (size_t)(n == 0 ? 3 : n)) {
+			error = PARSERUTILS_NOMEM;
+			break;
+		}
+		if (n == 0) {
+			memcpy(out, replacement, 3);
+			out += 3;
+			space -= 3;
+			s++;
+		} else {
+			memcpy(out, s, n);
+			out += n;
+			space -= n;
+			s += n;
+		}
+	}
+
+	*data = s;
+	*len = end - s;
+	*output = out;
+	*outlen = space;
+
+	return error;
+}
 
 /**
  * Create an input filter
@@ -185,6 +293,10 @@ parserutils_error parserutils__filter_process_chunk(parserutils_filter *input,
 		return PARSERUTILS_BADPARM;
 
 #ifndef WITHOUT_ICONV_FILTER
+	if (input->int_enc == MIBENUM_UTF8 &&
+			input->settings.encoding == MIBENUM_UTF8)
+		return copy_utf8(data, len, output, outlen);
+
 	if (iconv(input->cd, (void *) data, len, 
 			(char **) output, outlen) == (size_t) -1) {
 		switch (errno) {
