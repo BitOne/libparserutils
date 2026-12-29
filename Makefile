@@ -6,7 +6,7 @@
 
 # Component settings
 COMPONENT := parserutils
-COMPONENT_VERSION := 0.2.5
+COMPONENT_VERSION := 0.2.6
 # Default to a static library
 COMPONENT_TYPE ?= lib-static
 
