@@ -10,7 +10,7 @@
 
 #include <parserutils/utils/buffer.h>
 
-#define DEFAULT_SIZE (4096)
+#define DEFAULT_SIZE (1024)
 
 /**
  * Create a memory buffer

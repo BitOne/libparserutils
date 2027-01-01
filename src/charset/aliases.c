@@ -80,8 +80,14 @@ parserutils_charset_aliases_canon *parserutils__charset_alias_canonicalise(
 		const char *alias, size_t len)
 {
         parserutils_charset_aliases_alias *c;
+        static parserutils_charset_aliases_canon *utf8;
+        bool is_utf8 = len == 5 && memcmp(alias, "UTF-8", 5) == 0;
         lengthed_string s;
         
+        /* Parsers ask for this name again and again */
+        if (is_utf8 && utf8 != NULL)
+                return utf8;
+
         s.slen = len;
         s.s = alias;
 
@@ -94,6 +100,9 @@ parserutils_charset_aliases_canon *parserutils__charset_alias_canonicalise(
         if (c == NULL)
                 return NULL;
         
+        if (is_utf8)
+                utf8 = c->canon;
+
         return c->canon;
 }
 
